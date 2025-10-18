@@ -3,7 +3,8 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signOut,
-  onAuthStateChanged
+  onAuthStateChanged,
+  sendPasswordResetEmail
 } from "firebase/auth";
 import { auth, db, storage } from './firebase';
 
@@ -2330,18 +2331,19 @@ const BusinessExpenseModal = ({ isOpen, onClose, onSave, expenseToEdit }) => {
 };
 
 // --- NOVOS COMPONENTES DE TELA ---
-const LoginScreen = ({ onLogin, onRegister }) => {
+const LoginScreen = ({ onLogin, onRegister, onPasswordReset }) => {
   // 1. Estados para email, senha e para controlar o modo (login vs. cadastro)
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isRegistering, setIsRegistering] = useState(false); // Começa em modo de login
+  const [masterKey, setMasterKey] = useState('');
 
   // 2. Função única para lidar com o envio do formulário
   const handleSubmit = (e) => {
     e.preventDefault();
     if (isRegistering) {
       // Se estiver no modo de cadastro, chama a função onRegister
-      onRegister(email, password);
+      onRegister(email, password, masterKey);
     } else {
       // Senão, chama a função onLogin
       onLogin(email, password);
@@ -2371,11 +2373,31 @@ const LoginScreen = ({ onLogin, onRegister }) => {
             <div className="flex justify-between items-baseline">
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1" htmlFor="password">Senha</label>
               {/* Oculta o "Esqueceu a senha?" durante o cadastro */}
-              {!isRegistering && <a href="#" className="text-xs font-medium text-primary hover:underline">Esqueceu a senha?</a>}
+              {!isRegistering && <button type="button" 
+    onClick={() => { 
+        if (email) { 
+            onPasswordReset(email); 
+        } else { 
+            alert("Por favor, digite seu e-mail no campo acima.");
+        }
+    }} 
+    className="text-xs font-medium text-primary hover:underline"
+    style={{ padding: 0, border: 'none', background: 'none' }} // Remove estilo padrão de botão
+>
+    Esqueceu a senha?
+</button>}
             </div>
             {/* 4. Conectamos o input de senha ao seu estado */}
             <input id="password" type="password" value={password} onChange={e => setPassword(e.target.value)} className={formInputClasses} placeholder="••••••••" required />
           </div>
+
+{/* RENDERIZA CONDICIONALMENTE NO JSX DO LoginScreen */}
+{isRegistering && (
+    <div>
+         <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1" htmlFor="master-key">Chave de Acesso Mestra</label>
+         <input id="master-key" type="password" value={masterKey} onChange={e => setMasterKey(e.target.value)} className={formInputClasses} placeholder="Digite a chave" required={isRegistering} />
+    </div>
+)}
 
           {/* 5. O texto do botão muda de acordo com o modo */}
           <button type="submit" className="w-full px-6 py-3 bg-primary text-white font-semibold rounded-lg hover:opacity-90 transition">
@@ -2699,7 +2721,19 @@ export default function App() {
    }, [`${currentDate.getFullYear()}-${currentDate.getMonth()}`, user]);
 
   // --- Funções de Autenticação ---
-  const handleRegister = async (email, password) => {
+  const handleRegister = async (email, password, masterKey) => {
+    const masterKeyCorreta = import.meta.env.VITE_MASTER_KEY;
+
+    if (!masterKeyCorreta) {
+        alert("Erro de configuração: Chave Mestra não definida no sistema.");
+        return;
+    }
+
+    if (masterKey !== masterKeyCorreta) {
+        // FALHA: Se a chave digitada não for a chave mestra do .env
+        alert("Chave de Acesso inválida. Você não tem permissão para criar uma conta.");
+        return; // Interrompe o processo de registro
+    }
     try {
       await createUserWithEmailAndPassword(auth, email, password);
       // O onAuthStateChanged vai automaticamente atualizar o estado do usuário
@@ -2731,6 +2765,24 @@ export default function App() {
 // ==========================================================
 
 // COLE ESTE BLOCO DE CÓDIGO DE VOLTA NO SEU APP
+
+const handlePasswordReset = async (email) => {
+    try {
+        // Usa a função nativa do Firebase
+        await sendPasswordResetEmail(auth, email);
+        alert(`Um link para redefinição de senha foi enviado para ${email}.`);
+        return true;
+    } catch (error) {
+        console.error("Erro ao enviar e-mail de reset:", error.code);
+
+        let message = "Ocorreu um erro. Tente novamente.";
+        if (error.code === 'auth/user-not-found') {
+            message = "Nenhum usuário encontrado com este e-mail.";
+        }
+        alert(`Erro: ${message}`);
+        return false;
+    }
+};
 
 const handleGoToSettings = () => setSettingsModalOpen(true);
 
@@ -3882,7 +3934,7 @@ const mainContent = () => {
 
     // Passo 2: Se não está carregando e NÃO há usuário, mostra a tela de login
     if (!user) {
-        return <LoginScreen onLogin={handleLogin} onRegister={handleRegister} />;
+        return <LoginScreen onLogin={handleLogin} onRegister={handleRegister} onPasswordReset={handlePasswordReset}/>;
     }
 
     // Passo 3: Se chegou aqui, significa que há um usuário logado. Mostra o app!
